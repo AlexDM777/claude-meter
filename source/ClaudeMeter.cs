@@ -388,7 +388,7 @@ public partial class Widget : Window {
         var reloadSkins=new MenuItem{Header="Обновить список"};reloadSkins.Click+=delegate{try{ReloadCustomSkins();}catch(Exception e){MessageBox.Show(this,e.Message,Lang.T("Пользовательские скины"));}};custom.Items.Add(reloadSkins);
         if(customSkinErrors.Count>0)custom.Items.Add(new MenuItem{Header=Lang.T("Не загружено")+": "+customSkinErrors.Count,IsEnabled=false,ToolTip=string.Join("\n",customSkinErrors)});
         preferences.Items.Add(custom);
-        var planItem=new MenuItem{Header="Тариф",IsEnabled=false};preferences.Items.Add(planItem);preferences.Items.Add(new MenuItem{Header="ClaudeMeter 1.0.1 Lite",IsEnabled=false});
+        var planItem=new MenuItem{Header="Тариф",IsEnabled=false};preferences.Items.Add(planItem);preferences.Items.Add(new MenuItem{Header="ClaudeMeter 1.0.2 Lite",IsEnabled=false});
         var languages=new MenuItem{Header="Язык"};foreach(var language in Lang.Names){string code=language.Key;var item=new MenuItem{Header=SkinOptions.Language(code,language.Value),Tag=code,ToolTip=language.Value,IsCheckable=true,IsChecked=Lang.Code==code};item.Click+=delegate{Lang.Code=code;SaveSettings();BuildMenu();UpdateStatus();face.ToolTip=Lang.T("Перетащите мышью • ПКМ: настройки • Колесо: размер");face.InvalidateVisual();UpdateTrayText();};languages.Items.Add(item);}preferences.Items.Add(languages);
         var autorun=new MenuItem{Header="Запускать с Windows",IsCheckable=true};autorun.Click+=delegate{try{startup.Set(autorun.IsChecked);startupDesired=autorun.IsChecked;hasStartupPreference=true;SaveSettings();}catch(Exception e){autorun.IsChecked=startup.Enabled;MessageBox.Show(this,e.Message,Lang.T("Автозапуск"));}};preferences.Items.Add(autorun);
         var trayOption=new MenuItem{Header="Значок в трее",IsCheckable=true};trayOption.Click+=delegate{trayEnabled=trayOption.IsChecked;EnsureRecovery();SetupTray();if(!trayEnabled)ShowDisplay();SaveSettings();};preferences.Items.Add(trayOption);
@@ -402,9 +402,10 @@ public partial class Widget : Window {
         var refresh=new MenuItem{Header="Обновить показатели"};refresh.Click+=async delegate{await Refresh();};preferences.Items.Add(refresh);
         var cli=new MenuItem{Header="Файл входа Claude Code…"};cli.Click+=async delegate{using(var picker=new Forms.OpenFileDialog{Filter="Claude Code (.credentials.json)|*.json",Title=Lang.T("Выберите файл .credentials.json")}){if(picker.ShowDialog()!=Forms.DialogResult.OK)return;try{ClaudeAccount.Read(picker.FileName);File.WriteAllText(Path.Combine(data,"credentials-path.txt"),picker.FileName);await Refresh();}catch(Exception e){MessageBox.Show(this,Lang.T(e.Message),"Claude Code");}}};preferences.Items.Add(cli);
         var accountItem=new MenuItem{Header="Аккаунт: не выполнен вход",IsEnabled=false};preferences.Items.Add(accountItem);
-        var login=new MenuItem{Header="Открыть Claude Code…"};login.Click+=delegate{OpenClaudeCode();};preferences.Items.Add(login);
+        var login=new MenuItem{Header="Войти в аккаунт Claude заново…"};login.Click+=delegate{SignIn();};preferences.Items.Add(login);
+        var signIn=new MenuItem{Header="Войти в аккаунт Claude…",FontWeight=FontWeights.Bold};signIn.Click+=delegate{SignIn();};menu.Items.Insert(0,signIn);menu.Opened+=delegate{signIn.Visibility=loggedIn||demo?Visibility.Collapsed:Visibility.Visible;};
 
-        var help=new MenuItem{Header="Как пользоваться"};help.Click+=delegate{MessageBox.Show(this,Lang.T("Тариф и версия доступны в настройках. Перетащите виджет мышью. Колесо меняет размер. Двойной клик раскрывает виджет; повторный возвращает прежний размер. Через меню можно выбрать лимит, сделать снимок и настроить автозапуск."),"ClaudeMeter 1.0.1 Lite");};preferences.Items.Add(help);
+        var help=new MenuItem{Header="Как пользоваться"};help.Click+=delegate{MessageBox.Show(this,Lang.T("Тариф и версия доступны в настройках. Перетащите виджет мышью. Колесо меняет размер. Двойной клик раскрывает виджет; повторный возвращает прежний размер. Через меню можно выбрать лимит, сделать снимок и настроить автозапуск."),"ClaudeMeter 1.0.2 Lite");};preferences.Items.Add(help);
         var quit=new MenuItem{Header=Lang.T("Выход из приложения")};quit.Click+=delegate{Quit();};menu.Items.Add(new Separator());menu.Items.Add(quit);face.ContextMenu=menu;Lang.Menu(menu);
         menu.Opened+=delegate{UpdateUpdateControls();fixedSkin.IsChecked=!randomSkinOnStartup;randomSkin.IsChecked=randomSkinOnStartup;planItem.Header=Lang.T("Тариф")+": "+face.Limits.PlanLabel;
             quotaChoice.Items.Clear();
@@ -450,7 +451,7 @@ foreach(MenuItem i in themes.Items)i.IsChecked=(string)i.Tag==face.Skin.Id;forea
         }catch(ClaudeAuthException e){
             loggedIn=false;bool missing=e.Message!=ClaudeAccount.Expired;
             if(missing){accountName="";face.Limits=new Limits();lastUpdate=DateTime.MinValue;}
-            connectionStatus=missing?"ПКМ: войти в Claude Code":"Вход устарел • ПКМ: открыть Claude Code";face.ToolTip=Lang.T(e.Message);
+            connectionStatus=missing?"ПКМ → Войти в аккаунт Claude":"Вход истёк • ПКМ → Войти в аккаунт Claude";face.ToolTip=Lang.T(e.Message);
         }catch(Exception e){connectionStatus="Обновление не удалось • ПКМ: повторить";face.ToolTip=Lang.T(e.Message);}finally{busy=false;UpdateStatus();}
     }
     void ApplyLimits(Dictionary<string,object> value){face.Limits=Limits.Parse(value);face.Limits.PlanType=accountPlan;Height=Width*face.Aspect(Width);lastUpdate=DateTime.Now;connectionStatus=face.Limits.Primary==null&&face.Limits.Secondary==null?"Данные лимитов Claude недоступны":"";UpdateStatus();}
@@ -463,8 +464,13 @@ foreach(MenuItem i in themes.Items)i.IsChecked=(string)i.Tag==face.Skin.Id;forea
         if(trayHover!=null)trayHover.UpdateData(face.Skin,face.Limits,accountName,loggedIn,face.Stale,lastUpdate,face.Status);UpdateUpdateControls();
     }
 
-    // Signing in and renewing the sign-in is done by Claude Code itself; ClaudeMeter only opens it.
-    void OpenClaudeCode(){try{string cli=ClaudeAccount.CliPath();if(cli!=null)Process.Start(new ProcessStartInfo(cli){UseShellExecute=true,WorkingDirectory=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)});else Process.Start(new ProcessStartInfo(ClaudeAccount.SetupUrl){UseShellExecute=true});}catch(Exception e){MessageBox.Show(this,e.Message,"Claude Code");}}
+    // Signing in is done by Claude Code itself ("auth login" opens the browser); ClaudeMeter only starts it and re-reads the result.
+    void SignIn(){try{
+        string cli=ClaudeAccount.CliPath();if(cli==null){Process.Start(new ProcessStartInfo(ClaudeAccount.SetupUrl){UseShellExecute=true});return;}
+        if(MessageBox.Show(this,Lang.T("Сейчас откроются чёрное окно и браузер. Войдите в браузере в свой аккаунт Claude и подтвердите доступ. Окно закроется само."),Lang.T("Войти в аккаунт Claude…"),MessageBoxButton.OKCancel)!=MessageBoxResult.OK)return;
+        var process=Process.Start(new ProcessStartInfo(cli,"auth login --claudeai"){UseShellExecute=true,WorkingDirectory=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)});
+        if(process!=null){process.EnableRaisingEvents=true;process.Exited+=delegate{Dispatcher.BeginInvoke((Action)async delegate{await Refresh();});};}
+    }catch(Exception e){MessageBox.Show(this,e.Message,"Claude Code");}}
     public void VerifyStartup(string output){if(!loggedIn&&string.IsNullOrEmpty(face.Status))throw new Exception("Widget did not reach a signed-in or explained state");face.Export(output);}
     public void VerifyShape() { face.Limits.PlanType="prolite";UpdateStatus();if(Height!=Width)throw new Exception("Pro must be square");face.Limits.PlanType="pro";UpdateStatus();if(Height!=Width)throw new Exception("Pro must stay square");face.Limits.PlanType="plus";UpdateStatus();if(Math.Abs(Height-Width*.45)>.01)throw new Exception("Plus must be horizontal");SetWidth(100);if(Width!=100||Height!=100)throw new Exception("Mini must be 100 square");SetWidth(200);if(Width!=200||Height!=200)throw new Exception("Compact must be 200 square");SetWidth(500);face.Limits=new Limits();UpdateStatus(); }
     public async Task VerifyAnimation(){ShowDisplay();SetWidth(500);await Task.Delay(150);await face.VerifyNumericAnimation(skins,data);foreach(int size in new[]{100,200}){SetWidth(size);await Task.Delay(65);await face.VerifyNumericAnimation(skins,data);}SetWidth(500);}
